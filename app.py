@@ -3,22 +3,6 @@ Capit Boneka Simulator (Streamlit)
 Simulasi gacha dan capit boneka dengan uang virtual untuk belajar peluang
 dan mengatur budget.
 
-Jalankan: streamlit run app.py
-Install : pip install streamlit pandas requests beautifulsoup4 openpyxl altair
-
-Pemetaan ke proposal:
-  2.2 Data input     : login akun, sidebar (budget, jumlah putaran, mesin)
-      Data eksternal : scrape_katalog() -> web scraping (BeautifulSoup) katalog item,
-                       diurutkan dan diberi rarity/peluang oleh program sendiri
-                       ambil_kurs()     -> Frankfurter API (JPY ke IDR)
-  2.3 AI             : tanya_ai() -> Gemini API, cadangan tanya_ai_openai() -> Groq
-  2.4 Struktur data  : antrean (queue/deque), riwayat (stack/list),
-                       cache (dictionary), koleksi (Counter), katalog (list of dict)
-      Algoritma      : putar() weighted random + pity + peluang dinamis,
-                       merge_sort() buatan sendiri (rarity katalog & tab Koleksi),
-                       searching di tab Koleksi
-  2.6 Visualisasi    : tab Grafik (pie, bar x2, line); Ekspor: tab AI & Ekspor (JSON, Excel)
-  Data akun (saldo, riwayat) disimpan di data_pengguna.json (jangan di-commit).
 """
 import hashlib
 import hmac
@@ -64,7 +48,19 @@ SVG_TOY_BADGE = {
 st.markdown(
     """<style>
 .stApp {
-    background: radial-gradient(circle at top left, #fdf2f8 0%, #f5f3ff 45%, #eff6ff 100%);
+    background: linear-gradient(160deg, #ffd6e7 0%, #f8e1f0 48%, #e8def8 100%);
+}
+.hero-banner {
+    background: linear-gradient(120deg, #f472b6 0%, #c084fc 55%, #93c5fd 100%);
+    color: #ffffff;
+    box-shadow: 0 10px 25px rgba(244, 114, 182, 0.25);
+}
+div[data-testid="stMetric"] {
+    background: rgba(255, 255, 255, 0.85);
+    border-top: 4px solid #f472b6;
+}
+.stTabs [aria-selected="true"] {
+    color: #db2777 !important;
 }
 .main .block-container {
     padding-top: 1.75rem;
