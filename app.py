@@ -265,7 +265,6 @@ def beri_rarity(item_mentah):
         for x in urut
     ]
 
-
 def hitung_bobot(pool, pity, mesin, cooldown):
     """Bobot tiap item saat ini. Peluang berubah mengikuti keadaan pemain:
     - mesin Premium : Common separuh
@@ -732,7 +731,10 @@ if sb.button("🔄 Mulai / Reset sesi", width="stretch", disabled=not yakin):
 kurs, sumber_kurs = ambil_kurs()
 df_katalog = pd.DataFrame(katalog)
 df_katalog["harga_rupiah"] = (df_katalog["harga_yen"] * kurs).round(0).astype(int)
+<<<<<<< HEAD
 
+=======
+>>>>>>> a526a3aa51c88842c65d3f8c66b0bb6943a2f27e
 # ---------------------------------------------------------------
 # 7. HALAMAN UTAMA
 # ---------------------------------------------------------------
