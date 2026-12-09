@@ -268,23 +268,22 @@ def beri_rarity(item_mentah):
 
 def hitung_bobot(pool, pity, mesin, cooldown):
     """Bobot tiap item saat ini. Peluang berubah mengikuti keadaan pemain:
-- mesin Premium : bobot Legendary jauh lebih besar (dan Common sedikit ditekan)
-- soft pity     : tiap Common berturut-turut menaikkan bobot Rare ke atas
-- cooldown      : setelah dapat Legendary, bobot Legendary turun sementara"""
+    - mesin Premium : Common separuh
+    - soft pity     : tiap Common berturut-turut menaikkan bobot Rare ke atas
+    - cooldown      : setelah dapat Legendary, bobot Legendary separuh sementara"""
     bobot = []
     for b in pool:
         w = float(b["peluang"])
-        if mesin == "Premium":
-            if b["rarity"] == "Legendary":
-                w *= 5.0   # coba 5.0 - 8.0 kalau mau sering banget saat demo
-            elif b["rarity"] == "Common":
-                w *= 0.7
-        if b["rarity"] != "Common":
+        if b["rarity"] == "Common":
+            if mesin == "Premium":
+                w *= 0.5
+        else:
             w *= 1 + BONUS_PITY * pity
         if b["rarity"] == "Legendary" and cooldown > 0:
-            w *= 0.8 if mesin == "Premium" else 0.5
+            w *= 0.5
         bobot.append(w)
     return bobot
+
 
 def pool_untuk(katalog, pity):
     if pity >= PITY_MAKS:  # hard pity: dijamin Rare ke atas
@@ -705,7 +704,7 @@ katalog, sumber_katalog = scrape_katalog()
 sb.caption(f"Sumber katalog: {sumber_katalog} ({len(katalog)} item)")
 
 mesin = sb.selectbox("Jenis mesin", ["Standar", "Premium"])
-biaya = 10000 if mesin == "Standar" else 20000
+biaya = 20000 if mesin == "Standar" else 35000
 sb.caption(f"Biaya per putaran: Rp {biaya:,} (uang simulasi)")
 budget = sb.number_input("Budget simulasi (Rp)", 20000, 5_000_000, SALDO_AWAL, 10000,
                          help="Dipakai untuk Isi ulang saldo dan Reset progres.")
@@ -724,17 +723,15 @@ if sb.button("💰 Isi ulang saldo", width="stretch"):
     simpan_sesi()
     s.pesan = f"Saldo ditambah Rp {budget:,}."
     st.rerun()
-if s.user["username"] == ADMIN_USERNAME:        # panel reset: hanya terlihat oleh admin
-    with sb.expander("🔒 Panel Admin: reset akun pemain"):
-        daftar_akun = sorted(muat_semua().keys())
-        target = st.selectbox("Pilih akun", daftar_akun) if daftar_akun else None
-        yakin = st.checkbox("Saya yakin ingin mereset akun ini")
-        if st.button("🔄 Reset akun", width="stretch", disabled=not (target and yakin)):
-            if reset_akun(target):
-                s.pesan = f"Akun {target} sudah di-reset."
-            st.rerun()
+yakin = sb.checkbox("Saya yakin ingin reset progres")
+if sb.button("🔄 Mulai / Reset sesi", width="stretch", disabled=not yakin):
+    reset_progres(budget)
+    simpan_sesi()
+    st.rerun()
 
 kurs, sumber_kurs = ambil_kurs()
+df_katalog = pd.DataFrame(katalog)
+df_katalog["harga_rupiah"] = (df_katalog["harga_yen"] * kurs).round(0).astype(int)
 
 # ---------------------------------------------------------------
 # 7. HALAMAN UTAMA
