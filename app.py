@@ -266,24 +266,23 @@ def beri_rarity(item_mentah):
 
 def hitung_bobot(pool, pity, mesin, cooldown):
     """Bobot tiap item saat ini. Peluang berubah mengikuti keadaan pemain:
-- mesin Premium : bobot Legendary lebih besar (dan Common sedikit ditekan)
+- mesin Premium : bobot Legendary jauh lebih besar (dan Common sedikit ditekan)
 - soft pity     : tiap Common berturut-turut menaikkan bobot Rare ke atas
-- cooldown      : setelah dapat Legendary, bobot Legendary separuh sementara"""
+- cooldown      : setelah dapat Legendary, bobot Legendary turun sementara"""
     bobot = []
     for b in pool:
         w = float(b["peluang"])
         if mesin == "Premium":
             if b["rarity"] == "Legendary":
-                w *= 2.5
+                w *= 5.0   # coba 5.0 - 8.0 kalau mau sering banget saat demo
             elif b["rarity"] == "Common":
-                w *= 0.85
+                w *= 0.7
         if b["rarity"] != "Common":
             w *= 1 + BONUS_PITY * pity
         if b["rarity"] == "Legendary" and cooldown > 0:
-            w *= 0.5
+            w *= 0.8 if mesin == "Premium" else 0.5
         bobot.append(w)
     return bobot
-
 
 def pool_untuk(katalog, pity):
     if pity >= PITY_MAKS:  # hard pity: dijamin Rare ke atas
