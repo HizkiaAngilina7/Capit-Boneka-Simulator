@@ -268,22 +268,23 @@ def beri_rarity(item_mentah):
 
 def hitung_bobot(pool, pity, mesin, cooldown):
     """Bobot tiap item saat ini. Peluang berubah mengikuti keadaan pemain:
-    - mesin Premium : Common separuh
-    - soft pity     : tiap Common berturut-turut menaikkan bobot Rare ke atas
-    - cooldown      : setelah dapat Legendary, bobot Legendary separuh sementara"""
+- mesin Premium : bobot Legendary jauh lebih besar (dan Common sedikit ditekan)
+- soft pity     : tiap Common berturut-turut menaikkan bobot Rare ke atas
+- cooldown      : setelah dapat Legendary, bobot Legendary turun sementara"""
     bobot = []
     for b in pool:
         w = float(b["peluang"])
-        if b["rarity"] == "Common":
-            if mesin == "Premium":
-                w *= 0.5
-        else:
+        if mesin == "Premium":
+            if b["rarity"] == "Legendary":
+                w *= 5.0   # coba 5.0 - 8.0 kalau mau sering banget saat demo
+            elif b["rarity"] == "Common":
+                w *= 0.7
+        if b["rarity"] != "Common":
             w *= 1 + BONUS_PITY * pity
         if b["rarity"] == "Legendary" and cooldown > 0:
-            w *= 0.5
+            w *= 0.8 if mesin == "Premium" else 0.5
         bobot.append(w)
     return bobot
-
 
 def pool_untuk(katalog, pity):
     if pity >= PITY_MAKS:  # hard pity: dijamin Rare ke atas
@@ -704,7 +705,7 @@ katalog, sumber_katalog = scrape_katalog()
 sb.caption(f"Sumber katalog: {sumber_katalog} ({len(katalog)} item)")
 
 mesin = sb.selectbox("Jenis mesin", ["Standar", "Premium"])
-biaya = 20000 if mesin == "Standar" else 35000
+biaya = 10000 if mesin == "Standar" else 20000
 sb.caption(f"Biaya per putaran: Rp {biaya:,} (uang simulasi)")
 budget = sb.number_input("Budget simulasi (Rp)", 20000, 5_000_000, SALDO_AWAL, 10000,
                          help="Dipakai untuk Isi ulang saldo dan Reset progres.")
