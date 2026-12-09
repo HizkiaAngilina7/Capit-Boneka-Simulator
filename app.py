@@ -265,44 +265,50 @@ def beri_rarity(item_mentah):
         for x in urut
     ]
 
+MAKS_LEGENDARY = 3        # setelah dapat 3 Legendary, item Legendary tidak bisa keluar lagi
 
-def hitung_bobot(pool, pity, mesin, cooldown):
+
+def hitung_legendary(riwayat):
+    return sum(1 for h in riwayat if h.get("rarity") == "Legendary")
+
+
+def hitung_bobot(pool, pity, cooldown):
     """Bobot tiap item saat ini. Peluang berubah mengikuti keadaan pemain:
-- mesin Premium : bobot Legendary jauh lebih besar (dan Common sedikit ditekan)
 - soft pity     : tiap Common berturut-turut menaikkan bobot Rare ke atas
-- cooldown      : setelah dapat Legendary, bobot Legendary turun sementara"""
+- cooldown      : setelah dapat Legendary, bobot Legendary separuh sementara"""
     bobot = []
     for b in pool:
         w = float(b["peluang"])
-        if mesin == "Premium":
-            if b["rarity"] == "Legendary":
-                w *= 5.0   # coba 5.0 - 8.0 kalau mau sering banget saat demo
-            elif b["rarity"] == "Common":
-                w *= 0.7
         if b["rarity"] != "Common":
             w *= 1 + BONUS_PITY * pity
         if b["rarity"] == "Legendary" and cooldown > 0:
-            w *= 0.8 if mesin == "Premium" else 0.5
+            w *= 0.5
         bobot.append(w)
     return bobot
 
-def pool_untuk(katalog, pity):
+
+def pool_untuk(katalog, pity, jumlah_legendary=0):
+    pool = katalog
+    if jumlah_legendary >= MAKS_LEGENDARY:
+        tanpa_leg = [b for b in pool if b["rarity"] != "Legendary"]
+        if tanpa_leg:
+            pool = tanpa_leg
     if pity >= PITY_MAKS:  # hard pity: dijamin Rare ke atas
-        pool = [b for b in katalog if b["rarity"] != "Common"]
-        if pool:
-            return pool
-    return katalog
+        tanpa_common = [b for b in pool if b["rarity"] != "Common"]
+        if tanpa_common:
+            pool = tanpa_common
+    return pool
 
 
-def putar(katalog, pity, mesin, cooldown=0):
-    pool = pool_untuk(katalog, pity)
-    return random.choices(pool, weights=hitung_bobot(pool, pity, mesin, cooldown))[0]
+def putar(katalog, pity, cooldown=0, jumlah_legendary=0):
+    pool = pool_untuk(katalog, pity, jumlah_legendary)
+    return random.choices(pool, weights=hitung_bobot(pool, pity, cooldown))[0]
 
 
-def peluang_efektif(katalog, pity, mesin, cooldown):
+def peluang_efektif(katalog, pity, cooldown, jumlah_legendary=0):
     """Persen peluang tiap rarity pada putaran berikutnya."""
-    pool = pool_untuk(katalog, pity)
-    bobot = hitung_bobot(pool, pity, mesin, cooldown)
+    pool = pool_untuk(katalog, pity, jumlah_legendary)
+    bobot = hitung_bobot(pool, pity, cooldown)
     total = sum(bobot) or 1
     hasil = {r: 0.0 for r in RARITY_URUT}
     for b, w in zip(pool, bobot):
@@ -338,7 +344,8 @@ def proses_antrean(katalog, biaya, mesin):
             habis = True
             break
         s.antrean.popleft()                                   # QUEUE: ambil depan
-        hasil = putar(katalog, s.pity, mesin, s.cooldown)
+        jml_leg = hitung_legendary(s.riwayat)
+        hasil = putar(katalog, s.pity, s.cooldown, jml_leg)
         s.saldo -= biaya
         catatan = {k: hasil.get(k) for k in KUNCI_RIWAYAT}
         catatan["biaya"] = biaya
@@ -724,18 +731,15 @@ if sb.button("💰 Isi ulang saldo", width="stretch"):
     simpan_sesi()
     s.pesan = f"Saldo ditambah Rp {budget:,}."
     st.rerun()
-if s.user["username"] == ADMIN_USERNAME:        # panel reset: hanya terlihat oleh admin
-    with sb.expander("🔒 Panel Admin: reset akun pemain"):
-        daftar_akun = sorted(muat_semua().keys())
-        target = st.selectbox("Pilih akun", daftar_akun) if daftar_akun else None
-        yakin = st.checkbox("Saya yakin ingin mereset akun ini")
-        if st.button("🔄 Reset akun", width="stretch", disabled=not (target and yakin)):
-            if reset_akun(target):
-                s.pesan = f"Akun {target} sudah di-reset."
-            st.rerun()
+yakin = sb.checkbox("Saya yakin ingin reset progres")
+if sb.button("🔄 Mulai / Reset sesi", width="stretch", disabled=not yakin):
+    reset_progres(budget)
+    simpan_sesi()
+    st.rerun()
 
 kurs, sumber_kurs = ambil_kurs()
-
+df_katalog = pd.DataFrame(katalog)
+df_katalog["harga_rupiah"] = (df_katalog["harga_yen"] * kurs).round(0).astype(int)
 # ---------------------------------------------------------------
 # 7. HALAMAN UTAMA
 # ---------------------------------------------------------------
@@ -807,8 +811,9 @@ with tab1:
         st.info("Belum ada hasil putaran terakhir. Klik tombol Putar.")
 
     st.subheader("Peluang kamu sekarang")
-    efektif = peluang_efektif(katalog, s.pity, mesin, s.cooldown)
-    dasar = peluang_efektif(katalog, 0, mesin, 0)
+    jml_leg = hitung_legendary(s.riwayat)
+    efektif = peluang_efektif(katalog, s.pity, s.cooldown, jml_leg)
+    dasar = peluang_efektif(katalog, 0, 0, jml_leg)
     baris_html = []
     for r in RARITY_URUT:
         sel = efektif[r] - dasar[r]
@@ -820,15 +825,19 @@ with tab1:
         )
     st.markdown("".join(baris_html), unsafe_allow_html=True)
     catatan = []
+    if jml_leg >= MAKS_LEGENDARY:
+        catatan.append(f"Batas {MAKS_LEGENDARY} Legendary sudah tercapai: item Legendary tidak akan keluar lagi.")
     if s.pity >= PITY_MAKS:
         catatan.append("Pity penuh: putaran berikutnya pasti Rare atau lebih tinggi.")
     elif s.pity > 0:
         catatan.append(f"{s.pity} putaran berturut-turut tanpa Rare: bobot Rare, Epic, dan Legendary naik "
                        f"{BONUS_PITY * s.pity * 100:.0f}%.")
-    if s.cooldown > 0:
+    if s.cooldown > 0 and jml_leg < MAKS_LEGENDARY:
         catatan.append(f"Baru dapat Legendary: peluang Legendary turun separuh selama {s.cooldown} putaran lagi.")
     if mesin == "Premium":
-        catatan.append("Mesin Premium: peluang Common separuh dari biasanya.")
+        catatan.append(
+            f"Mesin Premium aktif (biaya Rp {BIAYA_PREMIUM:,} vs Standar Rp {BIAYA_STANDAR:,})."
+        )
     if not catatan:
         catatan.append("Peluang normal: belum ada penyesuaian dari pity, cooldown, maupun mesin.")
     st.markdown('<div class="catatan">' + "<br>".join(e(c) for c in catatan) + "</div>",
