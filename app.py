@@ -202,7 +202,9 @@ AKUN_TERDAFTAR = {
     "pemain1": {"pin": "1234", "nama": "Pemain 1"},
     "pemain2": {"pin": "5678", "nama": "Pemain 2"},
     "demo": {"pin": "2026", "nama": "Akun Demo"},
+    "admin": {"pin": "admin2026", "nama": "Admin"},   # hanya admin yang melihat panel reset
 }
+ADMIN_USERNAME = "admin"
 
 # ---------------------------------------------------------------
 # 2. STATE (struktur data utama disimpan di session_state)
@@ -474,6 +476,22 @@ def simpan_sesi():
     except OSError:
         pass
 
+def reset_akun(username):
+    """Admin: kembalikan akun pemain ke kondisi awal (saldo, riwayat, hitungan masuk)."""
+    data = muat_semua()
+    rec = data.get(username)
+    if rec is None:
+        return False
+    rec.update(saldo=SALDO_AWAL, total_masuk=SALDO_AWAL, riwayat=[], grafik_saldo=[],
+               jumlah_masuk=0, terakhir_masuk="-")
+    try:
+        simpan_semua(data)
+    except OSError:
+        return False
+    if st.session_state.user and st.session_state.user["username"] == username:
+        reset_progres(SALDO_AWAL)          # kalau admin mereset akunnya sendiri
+        st.session_state.info_masuk = (1, "-")
+    return True
 
 def render_login():
     _, col_tengah, _ = st.columns([1, 1.35, 1])
@@ -705,15 +723,17 @@ if sb.button("💰 Isi ulang saldo", width="stretch"):
     simpan_sesi()
     s.pesan = f"Saldo ditambah Rp {budget:,}."
     st.rerun()
-yakin = sb.checkbox("Saya yakin ingin reset progres")
-if sb.button("🔄 Mulai / Reset sesi", width="stretch", disabled=not yakin):
-    reset_progres(budget)
-    simpan_sesi()
-    st.rerun()
+if s.user["username"] == ADMIN_USERNAME:        # panel reset: hanya terlihat oleh admin
+    with sb.expander("🔒 Panel Admin: reset akun pemain"):
+        daftar_akun = sorted(muat_semua().keys())
+        target = st.selectbox("Pilih akun", daftar_akun) if daftar_akun else None
+        yakin = st.checkbox("Saya yakin ingin mereset akun ini")
+        if st.button("🔄 Reset akun", width="stretch", disabled=not (target and yakin)):
+            if reset_akun(target):
+                s.pesan = f"Akun {target} sudah di-reset."
+            st.rerun()
 
 kurs, sumber_kurs = ambil_kurs()
-df_katalog = pd.DataFrame(katalog)
-df_katalog["harga_rupiah"] = (df_katalog["harga_yen"] * kurs).round(0).astype(int)
 
 # ---------------------------------------------------------------
 # 7. HALAMAN UTAMA
