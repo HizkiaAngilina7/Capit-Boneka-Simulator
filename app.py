@@ -187,6 +187,8 @@ FILE_CACHE = Path(__file__).parent / "katalog_cache.json"      # dibuat otomatis
 FILE_PENGGUNA = Path(__file__).parent / "data_pengguna.json"   # data akun (jangan di-commit)
 KURS_CADANGAN = 105.0
 SALDO_AWAL = 200_000
+BIAYA_STANDAR = 10_000
+BIAYA_PREMIUM = 20_000
 
 # Total bobot per rarity = 100 (jadi bisa dibaca sebagai persen)
 BOBOT_RARITY = {"Common": 60, "Rare": 25, "Epic": 12, "Legendary": 3}
@@ -194,7 +196,9 @@ BATAS_RARITY = [("Common", 0.45), ("Rare", 0.75), ("Epic", 0.92), ("Legendary", 
 
 # Pengaturan peluang dinamis
 PITY_MAKS = 10            # hard pity: setelah 10 Common berturut-turut, putaran berikutnya pasti Rare+
-BONUS_PITY = 0.15         # soft pity: tiap Common berturut-turut menaikkan bobot Rare+ sebesar 15%
+BONUS_PITY = 0.15         # soft pity standar: tiap Common naik 15%
+BONUS_PITY_PREMIUM = 0.25 # soft pity premium: tiap Common naik 25%
+BOOST_PREMIUM = 1.35      # pengali bobot Rare+ di mesin Premium        # soft pity: tiap Common berturut-turut menaikkan bobot Rare+ sebesar 15%
 COOLDOWN_LEGENDARY = 10   # setelah dapat Legendary, 10 putaran berikutnya peluang Legendary separuh
 MAKS_UNDO = 2            # batas undo per sesi login (reset saat login ulang / reset progres)
 
@@ -266,18 +270,20 @@ def beri_rarity(item_mentah):
     ]
 
 def hitung_bobot(pool, pity, mesin, cooldown):
-    """Bobot tiap item saat ini. Peluang berubah mengikuti keadaan pemain:
-    - mesin Premium : Common separuh
-    - soft pity     : tiap Common berturut-turut menaikkan bobot Rare ke atas
-    - cooldown      : setelah dapat Legendary, bobot Legendary separuh sementara"""
+    """Bobot tiap item saat ini. Mesin Premium punya keuntungan lebih:
+    - Common dipotong separuh (0.5x)
+    - Rare ke atas mendapat boost awal (1.35x) + soft pity lebih besar"""
     bobot = []
+    bonus_pity = BONUS_PITY_PREMIUM if mesin == "Premium" else BONUS_PITY
     for b in pool:
         w = float(b["peluang"])
         if b["rarity"] == "Common":
             if mesin == "Premium":
                 w *= 0.5
         else:
-            w *= 1 + BONUS_PITY * pity
+            if mesin == "Premium":
+                w *= BOOST_PREMIUM
+            w *= 1 + bonus_pity * pity
         if b["rarity"] == "Legendary" and cooldown > 0:
             w *= 0.5
         bobot.append(w)
@@ -597,7 +603,7 @@ def ambil_kurs():
 # ---------------------------------------------------------------
 # 5b. AI (Gemini lewat REST, tinggal isi API key di sidebar)
 # ---------------------------------------------------------------
-def tanya_ai(prompt, api_key, model, percobaan=3):
+def tanya_ai(prompt, api_key, model, percobaan=2):
     """Panggil Gemini. Mengembalikan (teks, berhasil). Diulang jika server sedang sibuk."""
     if not api_key:
         return "API key belum diisi.", False
@@ -609,7 +615,7 @@ def tanya_ai(prompt, api_key, model, percobaan=3):
     pesan = ""
     for ke in range(1, percobaan + 1):
         try:
-            r = requests.post(url, json=body, timeout=30)
+            r = requests.post(url, json=body, timeout=10)
             data = r.json()
             if "error" in data:
                 pesan = data["error"].get("message", "tidak diketahui")
@@ -703,7 +709,7 @@ katalog, sumber_katalog = scrape_katalog()
 sb.caption(f"Sumber katalog: {sumber_katalog} ({len(katalog)} item)")
 
 mesin = sb.selectbox("Jenis mesin", ["Standar", "Premium"])
-biaya = 20000 if mesin == "Standar" else 35000
+biaya = BIAYA_STANDAR if mesin == "Standar" else BIAYA_PREMIUM
 sb.caption(f"Biaya per putaran: Rp {biaya:,} (uang simulasi)")
 budget = sb.number_input("Budget simulasi (Rp)", 20000, 5_000_000, SALDO_AWAL, 10000,
                          help="Dipakai untuk Isi ulang saldo dan Reset progres.")
@@ -731,10 +737,7 @@ if sb.button("🔄 Mulai / Reset sesi", width="stretch", disabled=not yakin):
 kurs, sumber_kurs = ambil_kurs()
 df_katalog = pd.DataFrame(katalog)
 df_katalog["harga_rupiah"] = (df_katalog["harga_yen"] * kurs).round(0).astype(int)
-<<<<<<< HEAD
 
-=======
->>>>>>> a526a3aa51c88842c65d3f8c66b0bb6943a2f27e
 # ---------------------------------------------------------------
 # 7. HALAMAN UTAMA
 # ---------------------------------------------------------------
@@ -771,19 +774,23 @@ def kartu_hasil(h):
 # ---- TAB MAIN ----
 with tab1:
     colA, colB = st.columns([2, 1])
-    if colA.button(f"🎰 Putar {jumlah}x", type="primary", width="stretch"):
-        for _ in range(jumlah):
-            s.antrean.append("putar")                           # QUEUE: masuk antrean
-        hasil_list, habis = proses_antrean(katalog, biaya, mesin)
-        s.hasil_terbaru = hasil_list
-        pesan = f"{len(hasil_list)} putaran selesai."
-        if habis:
-            pesan += " Saldo habis, sisa antrean dibatalkan. Isi ulang saldo di sidebar."
-        s.pesan = pesan
-        rarity_dapat = {h["rarity"] for h in hasil_list}
-        s.perayaan = "Legendary" if "Legendary" in rarity_dapat else ("Epic" if "Epic" in rarity_dapat else None)
-        simpan_sesi()
-        st.rerun()   # supaya angka di atas (saldo, putaran, pity) ikut ter-update
+    total_biaya = jumlah * biaya
+    if colA.button(f"🎰 Putar {jumlah}x (Rp {total_biaya:,})", type="primary", use_container_width=True):
+        if s.saldo < biaya:
+            s.pesan_err = "Saldo tidak cukup untuk memutar. Klik 'Isi ulang saldo' di sidebar."
+        else:
+            for _ in range(jumlah):
+                s.antrean.append("putar")
+            hasil_list, habis = proses_antrean(katalog, biaya, mesin)
+            s.hasil_terbaru = hasil_list
+            pesan = f"{len(hasil_list)} putaran selesai (mesin {mesin})."
+            if habis:
+                pesan += " Saldo habis, sisa antrean dibatalkan. Isi ulang saldo di sidebar."
+            s.pesan = pesan
+            rarity_dapat = {h["rarity"] for h in hasil_list}
+            s.perayaan = "Legendary" if "Legendary" in rarity_dapat else ("Epic" if "Epic" in rarity_dapat else None)
+            # simpan_sesi() dipindah/dihapus dari sini biar klik beruntun enteng
+        st.rerun()
     sisa_undo = MAKS_UNDO - s.undo_dipakai
     if colB.button(f"↩️ Undo putaran terakhir ({sisa_undo}/{MAKS_UNDO})", width="stretch",
                    disabled=sisa_undo <= 0 or not s.riwayat):
@@ -827,7 +834,10 @@ with tab1:
     if s.cooldown > 0:
         catatan.append(f"Baru dapat Legendary: peluang Legendary turun separuh selama {s.cooldown} putaran lagi.")
     if mesin == "Premium":
-        catatan.append("Mesin Premium: peluang Common separuh dari biasanya.")
+        catatan.append(
+            f"Mesin Premium: Common turun 0.5x, Rare+ naik {BOOST_PREMIUM:.2f}x, "
+            f"dan soft pity +{BONUS_PITY_PREMIUM * 100:.0f}% per Common."
+        )
     if not catatan:
         catatan.append("Peluang normal: belum ada penyesuaian dari pity, cooldown, maupun mesin.")
     st.markdown('<div class="catatan">' + "<br>".join(e(c) for c in catatan) + "</div>",
